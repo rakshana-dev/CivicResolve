@@ -1,0 +1,109 @@
+.image-upload-wrapper {
+  margin-bottom: 24px;
+}
+
+.image-upload-label {
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-navy);
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.image-dropzone {
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 32px 20px;
+  text-align: center;
+  background-color: var(--color-bg-subtle);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.image-dropzone:hover,
+.image-dropzone.drag-active {
+  border-color: var(--color-teal);
+  background-color: var(--color-teal-subtle);
+}
+
+.image-dropzone-icon {
+  font-size: 2.2rem;
+  margin-bottom: 8px;
+}
+
+.image-dropzone-text {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--color-navy);
+  margin-bottom: 4px;
+}
+
+.image-dropzone-hint {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.image-hidden-input {
+  display: none;
+}
+
+/* Preview Card */
+.image-preview-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  background-color: #ffffff;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-shadow: var(--shadow-xs);
+}
+
+.image-preview-img {
+  width: 120px;
+  height: 90px;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+}
+
+.image-preview-info {
+  flex: 1;
+}
+
+.image-preview-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-navy);
+  margin-bottom: 4px;
+}
+
+.image-preview-meta {
+  font-size: 0.78rem;
+  color: var(--color-teal-dark);
+  font-weight: 500;
+  margin-bottom: 10px;
+}
+
+.image-remove-btn {
+  background: none;
+  border: 1px solid var(--priority-high-border);
+  color: var(--priority-high);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.image-remove-btn:hover {
+  background-color: var(--priority-high-bg);
+}

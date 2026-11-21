@@ -1,0 +1,58 @@
+/* ==========================================================================
+   Citizen Dashboard Styles
+   ========================================================================== */
+
+.citizen-dashboard {
+  padding-bottom: 64px;
+}
+
+.dashboard-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  margin-bottom: 32px;
+}
+
+.complaints-list-section {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.dashboard-actions-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.dashboard-actions-row h2 {
+  font-size: 1.4rem;
+  color: var(--color-navy);
+}
+
+.reset-demo-btn {
+  background: none;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.reset-demo-btn:hover {
+  background-color: var(--color-bg-subtle);
+  color: var(--color-navy);
+  border-color: var(--color-text-secondary);
+}
+
+@media (max-width: 900px) {
+  .dashboard-stats-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}

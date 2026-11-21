@@ -1,0 +1,11 @@
+/* App-level layout overrides if required */
+.app-layout {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--color-bg-page);
+}
+
+.main-content {
+  flex: 1;
+}

@@ -39,6 +39,8 @@ export function ComplaintsProvider({ children }) {
         title: complaintData.title || 'Civic Issue Report',
         description: complaintData.description || '',
         location: complaintData.location || 'Location not specified',
+        lat: typeof complaintData.lat === 'number' ? complaintData.lat : null,
+        lng: typeof complaintData.lng === 'number' ? complaintData.lng : null,
         category: complaintData.category || 'General Civic Concern',
         imageDataUrl: complaintData.imageDataUrl || null,
         priority: complaintData.priority || 'Medium',

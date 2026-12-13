@@ -28,12 +28,35 @@ function ReportIssuePage() {
     title: '',
     description: '',
     location: '',
+    lat: null,
+    lng: null,
     category: 'Roads & Infrastructure',
     imageDataUrl: ''
   };
 
   const [formData, setFormData] = useState(initialData);
   const [errors, setErrors] = useState({});
+  const [gpsStatus, setGpsStatus] = useState('');
+
+  const handleCaptureGps = () => {
+    if (!navigator.geolocation) {
+      setGpsStatus('Geolocation is not supported by your browser.');
+      return;
+    }
+    setGpsStatus('Detecting GPS coordinates...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setFormData((prev) => ({ ...prev, lat, lng }));
+        setGpsStatus(`GPS pinned: ${lat}, ${lng}`);
+      },
+      () => {
+        setGpsStatus('Unable to access GPS. You can still submit with a street address.');
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -127,6 +150,29 @@ function ReportIssuePage() {
             error={errors.location}
             helpText="Include street name, ward, or notable landmark."
           />
+
+          <div className="gps-capture-row">
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={handleCaptureGps}
+            >
+              📍 {typeof formData.lat === 'number' ? 'Update GPS Pin' : 'Pin My GPS Location (Optional)'}
+            </button>
+            {typeof formData.lat === 'number' && typeof formData.lng === 'number' && (
+              <button
+                type="button"
+                className="gps-clear-btn"
+                onClick={() => {
+                  setFormData((prev) => ({ ...prev, lat: null, lng: null }));
+                  setGpsStatus('');
+                }}
+              >
+                Clear GPS
+              </button>
+            )}
+            {gpsStatus && <span className="gps-status-text">{gpsStatus}</span>}
+          </div>
 
           {/* Category Dropdown */}
           <FormField

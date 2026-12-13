@@ -62,6 +62,8 @@ function AIAnalysisPage() {
       title: formData.title,
       description: formData.description,
       location: formData.location,
+      lat: typeof formData.lat === 'number' ? formData.lat : null,
+      lng: typeof formData.lng === 'number' ? formData.lng : null,
       category: analysisResult.category,
       imageDataUrl: formData.imageDataUrl || null,
       priority: analysisResult.priority,

@@ -1,14 +1,26 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
+import {
+  APIProvider,
+  Map,
+  Marker,
+  InfoWindow,
+  useMap,
+  useApiIsLoaded
+} from '@vis.gl/react-google-maps';
 import { useComplaints } from '../context/ComplaintsContext';
-import { CATEGORY_COLORS, getComplaintCoordinates } from '../utils/mapCoordinates';
+import {
+  CATEGORY_COLORS,
+  DEFAULT_MAP_CENTER,
+  DEFAULT_MAP_ZOOM,
+  STATUS_PIN_COLORS,
+  getComplaintGeoCoordinates
+} from '../utils/mapCoordinates';
 import PageHeader from '../components/PageHeader';
-import MapMarker from '../components/MapMarker';
 import StatusBadge from '../components/StatusBadge';
 import PriorityBadge from '../components/PriorityBadge';
 import CategoryTag from '../components/CategoryTag';
 import StatusTimeline from '../components/StatusTimeline';
-import { formatDate } from '../utils/formatters';
 import './CommunityMapPage.css';
 
 const CATEGORY_FILTERS = [
@@ -22,185 +34,132 @@ const CATEGORY_FILTERS = [
 ];
 
 /**
- * CommunityMapPage
- * Displays an interactive city ward grid featuring colour-coded complaint pins,
- * dynamic category filtering, and interactive issue popups.
- * Consumes the exact same shared ComplaintsContext as the rest of the application.
+ * Build a crisp SVG pin data URL for a complaint marker based on category and active state.
  */
-function CommunityMapPage() {
-  const { complaints } = useComplaints();
+function createMarkerIcon(category, status, isActive) {
+  const catColor = (CATEGORY_COLORS[category] || CATEGORY_COLORS['General']).color;
+  const statusRing = STATUS_PIN_COLORS[status] || '#64748B';
+  const scale = isActive ? 1.2 : 1;
+  const width = Math.round(34 * scale);
+  const height = Math.round(44 * scale);
 
-  const [activeCategory, setActiveCategory] = useState('All');
-  const [selectedComplaint, setSelectedComplaint] = useState(null);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 34 44">
+    <path d="M17 2C8.716 2 2 8.716 2 17c0 10.5 15 25 15 25s15-14.5 15-25C32 8.716 25.284 2 17 2z" fill="${catColor}" stroke="${isActive ? '#0B1F3A' : '#FFFFFF'}" stroke-width="${isActive ? '3' : '2.2'}"/>
+    <circle cx="17" cy="16" r="7" fill="#FFFFFF"/>
+    <circle cx="17" cy="16" r="4" fill="${statusRing}"/>
+  </svg>`;
 
-  // Filter complaints based on active category
-  const visibleComplaints = useMemo(() => {
-    if (activeCategory === 'All') return complaints;
-    return complaints.filter((c) => c.category === activeCategory);
-  }, [complaints, activeCategory]);
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+/**
+ * Inner map view component that has access to the Google Map instance via useMap().
+ */
+function CivicGoogleMapView({
+  mappedComplaints,
+  selectedComplaint,
+  onSelectComplaint,
+  searchTarget,
+  fitBoundsTrigger
+}) {
+  const map = useMap();
+  const isLoaded = useApiIsLoaded();
+
+  // Fit bounds to visible complaints when filter changes or reset is requested
+  useEffect(() => {
+    if (!map || !isLoaded || typeof window.google === 'undefined') return;
+    if (mappedComplaints.length === 0) {
+      map.panTo(DEFAULT_MAP_CENTER);
+      map.setZoom(DEFAULT_MAP_ZOOM);
+      return;
+    }
+
+    if (mappedComplaints.length === 1) {
+      map.panTo(mappedComplaints[0].coords);
+      map.setZoom(14);
+      return;
+    }
+
+    const bounds = new window.google.maps.LatLngBounds();
+    mappedComplaints.forEach((item) => {
+      bounds.extend(item.coords);
+    });
+    map.fitBounds(bounds, { top: 50, right: 50, bottom: 50, left: 50 });
+  }, [map, isLoaded, mappedComplaints, fitBoundsTrigger]);
+
+  // Pan to searched location when searchTarget changes
+  useEffect(() => {
+    if (!map || !searchTarget) return;
+    map.panTo(searchTarget.coords);
+    map.setZoom(searchTarget.zoom || 13);
+  }, [map, searchTarget]);
+
+  const handleMarkerClick = useCallback(
+    (item) => {
+      onSelectComplaint(item);
+      if (map && item.coords) {
+        map.panTo(item.coords);
+      }
+    },
+    [map, onSelectComplaint]
+  );
 
   return (
-    <div className="community-map-page">
-      <PageHeader
-        badge={<span className="badge badge-teal">Geographic GIS View</span>}
-        title="Community Civic Map"
-        subtitle="Explore civic issues reported across city municipal wards. Filter by department category and inspect live resolution progress on the map."
-        action={
-          <Link to="/report" className="btn btn-primary">
-            + Report Issue Here
-          </Link>
-        }
-      />
-
-      <div className="container">
-        {/* Category Filter Controls */}
-        <div className="map-controls-card">
-          <div className="map-filter-group" role="tablist" aria-label="Filter markers by category">
-            {CATEGORY_FILTERS.map((cat) => {
-              const config = CATEGORY_COLORS[cat] || {};
-              const count =
-                cat === 'All'
-                  ? complaints.length
-                  : complaints.filter((c) => c.category === cat).length;
-
-              return (
-                <button
-                  key={cat}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeCategory === cat}
-                  className={`map-filter-btn ${activeCategory === cat ? 'active' : ''}`}
-                  onClick={() => {
-                    setActiveCategory(cat);
-                    setSelectedComplaint(null); // Reset popup on filter change
-                  }}
-                >
-                  {config.icon && <span>{config.icon}</span>}
-                  <span>{cat === 'All' ? 'All Issues' : cat}</span>
-                  <span style={{ opacity: 0.75, fontSize: '0.75rem' }}>({count})</span>
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="map-stats-counter">
-            Plotting <strong>{visibleComplaints.length}</strong> active markers across 9 wards
-          </div>
+    <>
+      {!isLoaded && (
+        <div className="map-state-overlay" role="status" aria-live="polite">
+          <div className="map-spinner" aria-hidden="true" />
+          <p>Loading interactive Google Map...</p>
         </div>
+      )}
 
-        {/* Styled Vector City Map Canvas */}
-        <div
-          className="map-canvas-container"
-          onClick={() => setSelectedComplaint(null)} // Clicking canvas dismisses active popup
-          aria-label="City Ward Map Canvas"
-        >
-          {/* Compass & Municipal Ward Watermark */}
-          <div className="map-watermark">
-            <span className="pulse-dot" />
-            <span>METROPOLITAN MUNICIPAL WARD GRID</span>
-          </div>
-
-          <div className="map-compass" title="North orientation">
-            N ↑
-          </div>
-
-          {/* SVG Urban Grid: Roads, River Basin, Ward Sectors */}
-          <svg className="map-svg-grid" viewBox="0 0 1000 600" preserveAspectRatio="none">
-            {/* Background tint */}
-            <rect width="1000" height="600" fill="#F8FAFC" />
-
-            {/* Simulated River / Waterway Basin */}
-            <path
-              d="M 0 450 Q 250 380 500 480 T 1000 420 L 1000 490 Q 750 560 500 540 T 0 520 Z"
-              fill="#E0F2FE"
-              opacity="0.75"
+      <Map
+        defaultCenter={DEFAULT_MAP_CENTER}
+        defaultZoom={DEFAULT_MAP_ZOOM}
+        gestureHandling="greedy"
+        disableDefaultUI={false}
+        mapTypeControl={false}
+        streetViewControl={false}
+        fullscreenControl={true}
+        zoomControl={true}
+        onClick={() => onSelectComplaint(null)}
+        style={{ width: '100%', height: '100%' }}
+      >
+        {mappedComplaints.map((item) => {
+          const isActive = selectedComplaint?.id === item.id;
+          return (
+            <Marker
+              key={item.id}
+              position={item.coords}
+              title={`${item.id}: ${item.title}`}
+              icon={createMarkerIcon(item.category, item.status, isActive)}
+              onClick={() => handleMarkerClick(item)}
+              zIndex={isActive ? 999 : 1}
             />
-            <text x="520" y="515" fill="#0284C7" fontSize="13" fontWeight="600" letterSpacing="1">
-              MUNICIPAL WATER BASIN & RESERVOIR
-            </text>
+          );
+        })}
 
-            {/* Ward Boundary Dashed Grid Lines */}
-            <line x1="333" y1="0" x2="333" y2="600" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="6 6" />
-            <line x1="666" y1="0" x2="666" y2="600" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="6 6" />
-            <line x1="0" y1="200" x2="1000" y2="200" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="6 6" />
-            <line x1="0" y1="400" x2="1000" y2="400" stroke="#CBD5E1" strokeWidth="1.5" strokeDasharray="6 6" />
-
-            {/* Arterial Highways & Main Roads */}
-            <line x1="0" y1="300" x2="1000" y2="300" stroke="#FFFFFF" strokeWidth="12" />
-            <line x1="0" y1="300" x2="1000" y2="300" stroke="#E2E8F0" strokeWidth="8" />
-
-            <line x1="500" y1="0" x2="500" y2="600" stroke="#FFFFFF" strokeWidth="12" />
-            <line x1="500" y1="0" x2="500" y2="600" stroke="#E2E8F0" strokeWidth="8" />
-
-            {/* Diagonal Ring Road Corridor */}
-            <path d="M 100 0 L 900 600" stroke="#FFFFFF" strokeWidth="10" />
-            <path d="M 100 0 L 900 600" stroke="#E2E8F0" strokeWidth="6" />
-
-            {/* Elevated Metro Line Path */}
-            <path
-              d="M 50 150 L 450 150 L 550 250 L 950 250"
-              stroke="#0B1F3A"
-              strokeWidth="3.5"
-              strokeDasharray="8 4"
-              opacity="0.3"
-            />
-
-            {/* Ward Landmark Labels */}
-            <text x="40" y="50" fill="#94A3B8" fontSize="12" fontWeight="700">WARD 1: NORTH SUBURBS</text>
-            <text x="360" y="50" fill="#94A3B8" fontSize="12" fontWeight="700">WARD 2: LAJPAT MARKET</text>
-            <text x="700" y="50" fill="#94A3B8" fontSize="12" fontWeight="700">WARD 3: SECTOR 18 COMMERCIAL</text>
-
-            <text x="40" y="240" fill="#94A3B8" fontSize="12" fontWeight="700">WARD 4: INDIRANAGAR</text>
-            <text x="360" y="240" fill="#0B1F3A" fontSize="13" fontWeight="800">WARD 5: CENTRAL METRO HUB</text>
-            <text x="700" y="240" fill="#94A3B8" fontSize="12" fontWeight="700">WARD 6: SALT LAKE TECH PARK</text>
-
-            <text x="40" y="430" fill="#94A3B8" fontSize="12" fontWeight="700">WARD 7: ANNA NAGAR WEST</text>
-            <text x="360" y="430" fill="#94A3B8" fontSize="12" fontWeight="700">WARD 8: BANJARA HILLS</text>
-            <text x="700" y="430" fill="#94A3B8" fontSize="12" fontWeight="700">WARD 9: RIVERFRONT RESIDENTIAL</text>
-          </svg>
-
-          {/* Render Positioned Map Markers */}
-          {visibleComplaints.map((complaint) => (
-            <MapMarker
-              key={complaint.id}
-              complaint={complaint}
-              isActive={selectedComplaint?.id === complaint.id}
-              onClick={(item) => setSelectedComplaint(item)}
-            />
-          ))}
-
-          {/* Interactive Marker Popup Card */}
-          {selectedComplaint && (
-            <div
-              className="marker-popup-card"
-              onClick={(e) => e.stopPropagation()} // Prevent closing when clicking inside card
-              role="dialog"
-              aria-label={`Details for ${selectedComplaint.id}`}
-            >
-              <div className="popup-header">
-                <div className="popup-header-tags">
-                  <span className="badge badge-navy">{selectedComplaint.id}</span>
-                  <CategoryTag category={selectedComplaint.category} />
-                  <PriorityBadge priority={selectedComplaint.priority} />
-                </div>
-                <button
-                  type="button"
-                  className="popup-close-btn"
-                  onClick={() => setSelectedComplaint(null)}
-                  aria-label="Close popup"
-                >
-                  ✕
-                </button>
+        {selectedComplaint && selectedComplaint.coords && (
+          <InfoWindow
+            position={selectedComplaint.coords}
+            onCloseClick={() => onSelectComplaint(null)}
+            maxWidth={340}
+          >
+            <div className="gmap-infowindow">
+              <div className="popup-header-tags">
+                <span className="badge badge-navy">{selectedComplaint.id}</span>
+                <CategoryTag category={selectedComplaint.category} />
+                <PriorityBadge priority={selectedComplaint.priority} />
               </div>
 
               <h4 className="popup-title">{selectedComplaint.title}</h4>
 
               <div className="popup-location">
-                <span>📍</span> {selectedComplaint.location}
+                <span aria-hidden="true">📍</span>
+                <span>{selectedComplaint.location}</span>
               </div>
 
-              {/* Status and Mini Timeline */}
-              <div style={{ backgroundColor: 'var(--color-bg-subtle)', padding: '6px 10px', borderRadius: '6px' }}>
+              <div className="gmap-timeline-box">
                 <StatusTimeline currentStatus={selectedComplaint.status} />
               </div>
 
@@ -211,8 +170,263 @@ function CommunityMapPage() {
                 </Link>
               </div>
             </div>
+          </InfoWindow>
+        )}
+      </Map>
+    </>
+  );
+}
+
+/**
+ * CommunityMapPage
+ * Displays a real, interactive Google Map of civic complaints with category filtering,
+ * location search, custom category markers, and clickable InfoWindows.
+ */
+function CommunityMapPage() {
+  const { complaints } = useComplaints();
+  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY;
+
+  const [activeCategory, setActiveCategory] = useState('All');
+  const [selectedComplaint, setSelectedComplaint] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchTarget, setSearchTarget] = useState(null);
+  const [searchFeedback, setSearchFeedback] = useState('');
+  const [fitBoundsTrigger, setFitBoundsTrigger] = useState(0);
+  const [mapLoadError, setMapLoadError] = useState('');
+
+  // Listen for Google Maps authentication failures (e.g. restricted/invalid key)
+  useEffect(() => {
+    const prevAuthFailure = window.gm_authFailure;
+    window.gm_authFailure = () => {
+      setMapLoadError(
+        'Google Maps authentication failed. Please verify your VITE_GOOGLE_MAPS_API_KEY and API restrictions in Google Cloud Console.'
+      );
+      if (typeof prevAuthFailure === 'function') {
+        prevAuthFailure();
+      }
+    };
+    return () => {
+      window.gm_authFailure = prevAuthFailure;
+    };
+  }, []);
+
+  // Filter complaints by category
+  const categoryFiltered = useMemo(() => {
+    if (activeCategory === 'All') return complaints;
+    return complaints.filter((c) => c.category === activeCategory);
+  }, [complaints, activeCategory]);
+
+  // Split into mapped (valid lat/lng) and unmapped (missing coordinates)
+  const { mappedComplaints, unmappedComplaints } = useMemo(() => {
+    const mapped = [];
+    const unmapped = [];
+    categoryFiltered.forEach((complaint) => {
+      const coords = getComplaintGeoCoordinates(complaint);
+      if (coords) {
+        mapped.push({ ...complaint, coords });
+      } else {
+        unmapped.push(complaint);
+      }
+    });
+    return { mappedComplaints: mapped, unmappedComplaints: unmapped };
+  }, [categoryFiltered]);
+
+  // Handle location search: first check matching complaint locations, then fallback to Google Geocoder if available
+  const handleLocationSearch = (e) => {
+    e.preventDefault();
+    const trimmed = searchQuery.trim();
+    if (!trimmed) {
+      setSearchFeedback('');
+      setFitBoundsTrigger((n) => n + 1);
+      return;
+    }
+
+    const lower = trimmed.toLowerCase();
+    const localMatch = mappedComplaints.find(
+      (c) =>
+        c.location.toLowerCase().includes(lower) ||
+        c.title.toLowerCase().includes(lower) ||
+        c.id.toLowerCase().includes(lower)
+    );
+
+    if (localMatch) {
+      setSelectedComplaint(localMatch);
+      setSearchTarget({ coords: localMatch.coords, zoom: 14, ts: Date.now() });
+      setSearchFeedback(`Showing ${localMatch.id} (${localMatch.location})`);
+      return;
+    }
+
+    if (typeof window.google !== 'undefined' && window.google.maps?.Geocoder) {
+      const geocoder = new window.google.maps.Geocoder();
+      geocoder.geocode({ address: trimmed }, (results, status) => {
+        if (status === 'OK' && results && results[0]) {
+          const loc = results[0].geometry.location;
+          setSelectedComplaint(null);
+          setSearchTarget({
+            coords: { lat: loc.lat(), lng: loc.lng() },
+            zoom: 13,
+            ts: Date.now()
+          });
+          setSearchFeedback(`Centered on "${results[0].formatted_address}"`);
+        } else {
+          setSearchFeedback(`No matching issue or location found for "${trimmed}".`);
+        }
+      });
+    } else {
+      setSearchFeedback(`No reported issue matched "${trimmed}".`);
+    }
+  };
+
+  const handleResetView = () => {
+    setSearchQuery('');
+    setSearchTarget(null);
+    setSearchFeedback('');
+    setSelectedComplaint(null);
+    setFitBoundsTrigger((n) => n + 1);
+  };
+
+  return (
+    <div className="community-map-page">
+      <PageHeader
+        badge={<span className="badge badge-teal">Live Google Maps GIS</span>}
+        title="Community Civic Map"
+        subtitle="Explore civic issues reported across city neighborhoods. Pan, zoom, search locations, and click markers to inspect live resolution progress."
+        action={
+          <Link to="/report" className="btn btn-primary">
+            + Report Issue Here
+          </Link>
+        }
+      />
+
+      <div className="container">
+        {/* Category Filter & Search Controls */}
+        <div className="map-controls-card">
+          <div className="map-controls-top">
+            <div className="map-filter-group" role="tablist" aria-label="Filter markers by category">
+              {CATEGORY_FILTERS.map((cat) => {
+                const config = CATEGORY_COLORS[cat] || {};
+                const count =
+                  cat === 'All'
+                    ? complaints.length
+                    : complaints.filter((c) => c.category === cat).length;
+
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeCategory === cat}
+                    className={`map-filter-btn ${activeCategory === cat ? 'active' : ''}`}
+                    onClick={() => {
+                      setActiveCategory(cat);
+                      setSelectedComplaint(null);
+                    }}
+                  >
+                    {config.icon && <span>{config.icon}</span>}
+                    <span>{cat === 'All' ? 'All Issues' : cat}</span>
+                    <span style={{ opacity: 0.75, fontSize: '0.75rem' }}>({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="map-stats-counter">
+              Plotting <strong>{mappedComplaints.length}</strong> mapped{' '}
+              {mappedComplaints.length === 1 ? 'issue' : 'issues'}
+              {unmappedComplaints.length > 0 && (
+                <span> ({unmappedComplaints.length} without GPS)</span>
+              )}
+            </div>
+          </div>
+
+          <form className="map-search-bar" onSubmit={handleLocationSearch}>
+            <input
+              type="search"
+              className="map-search-input"
+              placeholder="Search by street, area, city, or complaint ID (e.g. Indiranagar, CR-1001)..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Search map location or complaint"
+            />
+            <button type="submit" className="btn btn-primary btn-sm">
+              Search
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={handleResetView}
+            >
+              Reset View
+            </button>
+          </form>
+
+          {searchFeedback && (
+            <div className="map-search-feedback" role="status">
+              {searchFeedback}
+            </div>
           )}
         </div>
+
+        {/* Interactive Google Map Container */}
+        <div className="map-canvas-container" aria-label="Interactive Google Map of Civic Complaints">
+          {!apiKey ? (
+            <div className="map-state-overlay map-error-state" role="alert">
+              <div className="map-error-icon" aria-hidden="true">🗺️</div>
+              <h3>Google Maps API Key Not Configured</h3>
+              <p>
+                Set <code>VITE_GOOGLE_MAPS_API_KEY</code> in your <code>.env</code> file (or
+                hosting environment variables) to enable the interactive map.
+              </p>
+            </div>
+          ) : mapLoadError ? (
+            <div className="map-state-overlay map-error-state" role="alert">
+              <div className="map-error-icon" aria-hidden="true">⚠️</div>
+              <h3>Unable to Load Google Maps</h3>
+              <p>{mapLoadError}</p>
+            </div>
+          ) : (
+            <APIProvider
+              apiKey={apiKey}
+              onError={() =>
+                setMapLoadError(
+                  'Failed to load Google Maps JavaScript API. Check your network connection and API key configuration.'
+                )
+              }
+            >
+              <CivicGoogleMapView
+                mappedComplaints={mappedComplaints}
+                selectedComplaint={selectedComplaint}
+                onSelectComplaint={setSelectedComplaint}
+                searchTarget={searchTarget}
+                fitBoundsTrigger={fitBoundsTrigger}
+              />
+            </APIProvider>
+          )}
+        </div>
+
+        {/* Unmapped Complaints Notice (Graceful Handling for Missing Coordinates) */}
+        {unmappedComplaints.length > 0 && (
+          <div className="map-unmapped-card" role="region" aria-label="Unmapped complaints">
+            <div className="unmapped-header">
+              <strong>
+                📍 {unmappedComplaints.length}{' '}
+                {unmappedComplaints.length === 1 ? 'complaint has' : 'complaints have'} no GPS
+                coordinates yet:
+              </strong>
+              <Link to="/dashboard" className="popup-dashboard-link">
+                View all in Dashboard →
+              </Link>
+            </div>
+            <ul className="unmapped-list">
+              {unmappedComplaints.map((c) => (
+                <li key={c.id}>
+                  <span className="badge badge-navy">{c.id}</span>{' '}
+                  <strong>{c.title}</strong> — {c.location} ({c.status})
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {/* Map Legend */}
         <div className="map-legend-card">
@@ -225,15 +439,12 @@ function CommunityMapPage() {
                   style={{ backgroundColor: config.color }}
                   aria-hidden="true"
                 />
-                <span>{config.icon} {name}</span>
+                <span>
+                  {config.icon} {name}
+                </span>
               </div>
             ))}
           </div>
-        </div>
-
-        {/* Lightweight Architecture & Roadmap Note */}
-        <div className="map-architecture-note">
-          ℹ️ <strong>Beginner-Friendly Map Architecture:</strong> This view utilizes a high-performance vector SVG canvas with percentage coordinates, requiring <strong>0 external GIS dependencies</strong> and preserving the strict <strong>&lt; 10 MB hackathon package limit</strong>. In production Phase 2, this can be seamlessly swapped with <code>Leaflet + OpenStreetMap</code> using the exact same coordinate mapping.
         </div>
       </div>
     </div>

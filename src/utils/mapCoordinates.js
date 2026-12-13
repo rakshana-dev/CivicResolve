@@ -1,68 +1,52 @@
 /**
  * CivicResolve Map Coordinate Mapping Utility
- * 
- * Provides deterministic percentage coordinates (x: 15% - 85%, y: 15% - 85%)
- * for both existing sample complaints and any newly reported complaints.
- * 
- * This ensures that ANY complaint submitted through the Report Issue form
- * immediately appears on the Community Map without needing an external GIS server.
+ *
+ * Resolves geographic coordinates (lat/lng) for complaints and provides
+ * category & status styling tokens for Google Maps markers.
  */
 
-// Known coordinate presets for initial sample complaints (placed across simulated wards)
-const PRESET_COORDINATES = {
-  'CR-1001': { x: 38, y: 42, ward: 'Ward 4 - Central Indiranagar' },
-  'CR-1002': { x: 64, y: 28, ward: 'Ward 2 - Lajpat Market' },
-  'CR-1003': { x: 46, y: 56, ward: 'Ward 5 - MG Metro Corridor' },
-  'CR-1004': { x: 24, y: 66, ward: 'Ward 7 - Anna Nagar West' },
-  'CR-1005': { x: 74, y: 36, ward: 'Ward 3 - Sector 18 Commercial' },
-  'CR-1006': { x: 52, y: 74, ward: 'Ward 8 - Banjara Hills Green' },
-  'CR-1007': { x: 82, y: 50, ward: 'Ward 6 - Salt Lake IT Zone' },
-  'CR-1008': { x: 32, y: 60, ward: 'Ward 5 - Koramangala Civic' },
-  'CR-1009': { x: 68, y: 64, ward: 'Ward 9 - Gomti Riverfront' },
-  'CR-1010': { x: 78, y: 22, ward: 'Ward 1 - Expressway Circle' }
+// Geographic coordinates for the 10 seeded sample complaints
+export const PRESET_GEO_COORDINATES = {
+  'CR-1001': { lat: 12.9718, lng: 77.6412 }, // Indiranagar, Bengaluru
+  'CR-1002': { lat: 28.5677, lng: 77.2433 }, // Lajpat Nagar, New Delhi
+  'CR-1003': { lat: 12.9756, lng: 77.6066 }, // MG Road, Bengaluru
+  'CR-1004': { lat: 13.0850, lng: 80.2101 }, // Anna Nagar, Chennai
+  'CR-1005': { lat: 28.5708, lng: 77.3261 }, // Sector 18, Noida
+  'CR-1006': { lat: 17.4126, lng: 78.4398 }, // Banjara Hills, Hyderabad
+  'CR-1007': { lat: 22.5726, lng: 88.4339 }, // Salt Lake, Kolkata
+  'CR-1008': { lat: 12.9352, lng: 77.6245 }, // Koramangala, Bengaluru
+  'CR-1009': { lat: 26.8518, lng: 81.0059 }, // Gomti Nagar, Lucknow
+  'CR-1010': { lat: 28.4671, lng: 77.5138 }  // Pari Chowk, Greater Noida
 };
 
-/**
- * Generate a deterministic position for any newly created complaint
- * based on a hash of its ID and location string.
- */
-function hashString(str) {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash << 5) - hash + str.charCodeAt(i);
-    hash |= 0; // Convert to 32bit integer
-  }
-  return Math.abs(hash);
-}
+// Default map center (India) when showing all complaints across cities
+export const DEFAULT_MAP_CENTER = { lat: 21.1458, lng: 79.0882 };
+export const DEFAULT_MAP_ZOOM = 5;
 
 /**
- * Get map canvas coordinates (percentages) for a complaint.
- * 
- * @param {Object} complaint - Complaint object from ComplaintsContext
- * @returns {{ x: number, y: number, ward: string }}
+ * Resolve valid { lat, lng } coordinates for a complaint, or null if unavailable.
+ * Never fabricates coordinates for unmapped complaints.
+ *
+ * @param {Object} complaint
+ * @returns {{ lat: number, lng: number } | null}
  */
-export function getComplaintCoordinates(complaint) {
-  if (!complaint) return { x: 50, y: 50, ward: 'Municipal Zone' };
+export function getComplaintGeoCoordinates(complaint) {
+  if (!complaint) return null;
 
-  // 1. Check if ID has a predefined spot on the city grid
-  if (PRESET_COORDINATES[complaint.id]) {
-    return PRESET_COORDINATES[complaint.id];
+  if (
+    typeof complaint.lat === 'number' &&
+    typeof complaint.lng === 'number' &&
+    Number.isFinite(complaint.lat) &&
+    Number.isFinite(complaint.lng)
+  ) {
+    return { lat: complaint.lat, lng: complaint.lng };
   }
 
-  // 2. Deterministically calculate position for newly created complaints
-  // Keep coordinates between 18% and 82% to avoid border clipping
-  const seed = `${complaint.id || ''}-${complaint.location || ''}`;
-  const hash = hashString(seed);
+  if (complaint.id && PRESET_GEO_COORDINATES[complaint.id]) {
+    return PRESET_GEO_COORDINATES[complaint.id];
+  }
 
-  const x = 18 + (hash % 64);
-  const y = 18 + ((hash * 7) % 62);
-  const wardNumber = (hash % 9) + 1;
-
-  return {
-    x,
-    y,
-    ward: `Ward ${wardNumber} - Citizen District`
-  };
+  return null;
 }
 
 /**
@@ -85,7 +69,7 @@ export const CATEGORY_COLORS = {
     icon: '💧'
   },
   'Street Lighting': {
-    color: '#D97706',
+    color: '#CA8A04',
     bg: '#FFFBEB',
     icon: '💡'
   },
@@ -104,4 +88,14 @@ export const CATEGORY_COLORS = {
     bg: '#F1F5F9',
     icon: '📌'
   }
+};
+
+/**
+ * Status accent colors for marker badges
+ */
+export const STATUS_PIN_COLORS = {
+  'Submitted': '#64748B',
+  'Under Review': '#D97706',
+  'In Progress': '#2563EB',
+  'Resolved': '#0F9D8F'
 };
